@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 import json
 from unittest.mock import MagicMock
 
 import aiohttp
-from aioresponses import aioresponses
 import pytest
+from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.secomat.api import (
     SecomatAuthError,
@@ -25,15 +26,15 @@ from .conftest import TEST_TOKEN, load_fixture
 
 
 @pytest.fixture
-async def session():
-    async with aiohttp.ClientSession() as session:
-        yield session
+def mock_http() -> AiohttpClientMocker:
+    return AiohttpClientMocker()
 
 
 @pytest.fixture
-def mock_http():
-    with aioresponses() as mocked:
-        yield mocked
+async def session(mock_http):
+    session = mock_http.create_session(asyncio.get_running_loop())
+    yield session
+    await session.close()
 
 
 def test_parse_state_ok() -> None:
@@ -161,14 +162,13 @@ def test_parse_state_relative_next_start_without_age() -> None:
 
 
 async def test_get_state_sends_headers(session, mock_http) -> None:
-    mock_http.get(STATE_URL, payload=load_fixture("state_ok.json"))
+    mock_http.get(STATE_URL, json=load_fixture("state_ok.json"))
     client = SecomatClient(session, TEST_TOKEN)
 
     state = await client.get_state()
 
     assert state.ambient_temperature == 18.5
-    request = mock_http.requests[("GET", aiohttp.client.URL(STATE_URL))][0]
-    headers = request.kwargs["headers"]
+    [(_, _, _, headers)] = mock_http.mock_calls
     assert headers["claim-token"] == TEST_TOKEN
     assert headers["api"] == "1"
 
@@ -187,26 +187,28 @@ async def test_get_state_server_error(session, mock_http) -> None:
 
 
 async def test_get_state_timeout(session, mock_http) -> None:
-    mock_http.get(STATE_URL, exception=TimeoutError())
+    mock_http.get(STATE_URL, exc=TimeoutError())
     with pytest.raises(SecomatConnectionError):
         await SecomatClient(session, TEST_TOKEN).get_state()
 
 
 async def test_get_state_client_error(session, mock_http) -> None:
-    mock_http.get(STATE_URL, exception=aiohttp.ClientConnectionError("boom"))
+    mock_http.get(STATE_URL, exc=aiohttp.ClientConnectionError("boom"))
     with pytest.raises(SecomatConnectionError):
         await SecomatClient(session, TEST_TOKEN).get_state()
 
 
 async def test_get_state_invalid_json(session, mock_http) -> None:
-    mock_http.get(STATE_URL, body="<html>")
+    mock_http.get(STATE_URL, text="<html>")
     with pytest.raises(SecomatConnectionError):
         await SecomatClient(session, TEST_TOKEN).get_state()
 
 
 def _posted(mock_http) -> list[dict]:
-    calls = mock_http.requests[("POST", aiohttp.client.URL(STATE_URL))]
-    return [json.loads(call.kwargs["data"]) for call in calls]
+    assert {(method, str(url)) for method, url, _, _ in mock_http.mock_calls} == {
+        ("POST", STATE_URL)
+    }
+    return [json.loads(data) for _, _, data, _ in mock_http.mock_calls]
 
 
 async def test_set_drying_level_body(session, mock_http) -> None:
@@ -215,19 +217,15 @@ async def test_set_drying_level_body(session, mock_http) -> None:
 
     await client.set_drying_level(2)
 
-    calls = mock_http.requests[("POST", aiohttp.client.URL(STATE_URL))]
-    assert calls[0].kwargs["data"] == (
-        '{"command":"PARAMETER_CHANGE","args":{"residual_moisture_target":2}}'
-    )
-    headers = calls[0].kwargs["headers"]
+    [(_, _, data, headers)] = mock_http.mock_calls
+    assert data == '{"command":"PARAMETER_CHANGE","args":{"residual_moisture_target":2}}'
     assert headers["claim-token"] == TEST_TOKEN
     assert headers["api"] == "1"
     assert headers["Content-Type"] == "application/json"
 
 
 async def test_command_helpers(session, mock_http) -> None:
-    for _ in range(13):
-        mock_http.post(STATE_URL, status=204)
+    mock_http.post(STATE_URL, status=204)
     client = SecomatClient(session, TEST_TOKEN)
 
     await client.set_operating_mode(0)
@@ -273,10 +271,12 @@ async def test_send_command_errors(session, mock_http) -> None:
     mock_http.post(STATE_URL, status=401)
     with pytest.raises(SecomatAuthError):
         await client.send_command(SecomatCommand.OFF)
+    mock_http.clear_requests()
     mock_http.post(STATE_URL, status=502)
     with pytest.raises(SecomatConnectionError):
         await client.send_command(SecomatCommand.OFF)
-    mock_http.post(STATE_URL, exception=TimeoutError())
+    mock_http.clear_requests()
+    mock_http.post(STATE_URL, exc=TimeoutError())
     with pytest.raises(SecomatConnectionError):
         await client.send_command(SecomatCommand.OFF)
 

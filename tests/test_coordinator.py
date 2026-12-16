@@ -10,7 +10,7 @@ from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 import pytest
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockConfigEntry,
     async_fire_time_changed,
 )
@@ -37,6 +37,17 @@ async def test_setup_and_unload(
 
     assert await hass.config_entries.async_unload(config_entry.entry_id)
     assert config_entry.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_no_deprecated_home_assistant_methods(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_client: dict[str, AsyncMock],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await _setup(hass, config_entry)
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert "stop working in Home Assistant" not in caplog.text
 
 
 async def test_setup_not_ready(

@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 from homeassistant.components.diagnostics import REDACTED
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.secomat.const import CONF_TOKEN
 from custom_components.secomat.diagnostics import async_get_config_entry_diagnostics

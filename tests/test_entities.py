@@ -12,7 +12,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.secomat.api import SecomatCommand, SecomatConnectionError, SecomatState
 from custom_components.secomat.const import DOMAIN, SERVICE_START_AT
@@ -157,7 +157,9 @@ async def test_status_unmapped_code_kept_as_attribute(
 async def test_device_and_unique_ids(
     hass: HomeAssistant, config_entry: MockConfigEntry, loaded: dict[str, AsyncMock]
 ) -> None:
-    device = dr.async_get(hass).async_get_device({(DOMAIN, config_entry.unique_id)})
+    device = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, config_entry.unique_id), config_entry.entry_id
+    )
     assert device is not None
     assert device.manufacturer == "Krüger + Co. AG"
     assert device.sw_version == "2.1.0"

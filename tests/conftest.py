@@ -9,7 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.secomat.api import SecomatState
 from custom_components.secomat.const import CONF_TOKEN, DOMAIN, token_unique_id
